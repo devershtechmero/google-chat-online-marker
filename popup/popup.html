@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Presence Alerts</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup-container">
+    <!-- Header -->
+    <header class="header">
+      <div class="title-group">
+        <span class="status-indicator-dot"></span>
+        <h2>Chat Presence Alerts</h2>
+      </div>
+      <button id="openOptionsBtn" class="icon-btn" title="Open Full Settings">⚙️</button>
+    </header>
+
+    <!-- Watched Contacts Summary -->
+    <section class="section">
+      <div class="section-header">
+        <label for="quickContactInput">Watched Contacts</label>
+        <span id="contactCountBadge" class="badge">0</span>
+      </div>
+
+      <div class="input-row">
+        <input type="text" id="quickContactInput" placeholder="Name or Gmail (e.g. John or user@gmail.com)" autocomplete="off" />
+        <button id="quickAddBtn" class="btn btn-primary btn-sm">Add</button>
+      </div>
+
+      <ul id="popupContactList" class="tag-list">
+        <!-- Dynamically populated -->
+      </ul>
+      <p id="emptyNotice" class="empty-text">No contacts added yet.</p>
+    </section>
+
+    <!-- Backend Status Banner -->
+    <section class="status-bar">
+      <span id="backendStatusIcon">⚪</span>
+      <span id="backendStatusText" class="status-desc">Backend: Not configured</span>
+    </section>
+
+    <!-- Action Buttons -->
+    <footer class="footer">
+      <button id="testAlertBtn" class="btn btn-secondary btn-block">Send Test Alert</button>
+      <button id="resetCooldownBtn" class="btn btn-secondary btn-block" style="font-size: 11px; padding: 5px;">Reset Active Cooldowns (Clear Timer)</button>
+      <button id="openFullSettingsBtn" class="link-btn">Configure Firebase & Options ↗</button>
+    </footer>
+
+    <div id="popupFeedback" class="feedback-msg" style="display: none;"></div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

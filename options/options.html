@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Google Chat Presence Alerts - Settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Google Chat Presence Alerts</h1>
+      <p class="subtitle">Monitor specific contacts in Google Chat and receive instant notifications when they come online.</p>
+    </header>
+
+    <main>
+      <!-- Watched Contacts Section -->
+      <section class="card">
+        <h2>Watched Contacts</h2>
+        <p class="help-text">Enter the contact's <strong>display name</strong> (e.g. <code>John Doe</code>) or their <strong>Gmail address</strong> (e.g. <code>john@gmail.com</code>).</p>
+        
+        <div class="input-row">
+          <input type="text" id="newContactInput" placeholder="e.g. John Doe or user@gmail.com" autocomplete="off" />
+          <button id="addContactBtn" class="btn btn-primary">Add Contact</button>
+        </div>
+
+        <ul id="contactList" class="tag-list">
+          <!-- Populated dynamically -->
+        </ul>
+        <p id="emptyContactNotice" class="empty-state">No contacts added yet. Add one above to begin watching.</p>
+      </section>
+
+      <!-- Online Timing Insights -->
+      <section class="card insights" aria-labelledby="insHeading">
+        <h2 id="insHeading">Online Timing Insights</h2>
+        <p class="help-text">When your watched contacts usually come online in Google Chat, and who tends to come online at the same time. Recorded automatically while a Chat tab is open.</p>
+
+        <div class="ins-filters">
+          <label>Contact
+            <select id="insContact"><option value="__all">All contacts</option></select>
+          </label>
+          <label>Period
+            <select id="insRange">
+              <option value="7">Last 7 days</option>
+              <option value="30" selected>Last 30 days</option>
+              <option value="90">Last 90 days</option>
+              <option value="0">All time</option>
+            </select>
+          </label>
+          <label>Days
+            <select id="insDays">
+              <option value="all">Every day</option>
+              <option value="weekdays">Weekdays</option>
+              <option value="weekends">Weekends</option>
+            </select>
+          </label>
+          <label>Count
+            <select id="insMeasure">
+              <option value="first" selected>First time each day</option>
+              <option value="all">Every time online</option>
+            </select>
+          </label>
+          <label>Together within
+            <select id="insTogether">
+              <option value="5">5 min</option>
+              <option value="15" selected>15 min</option>
+              <option value="30">30 min</option>
+              <option value="60">1 hour</option>
+            </select>
+          </label>
+          <label class="ins-check">
+            <input type="checkbox" id="insIncludeInitial" />
+            Include "already online when Chat opened"
+          </label>
+        </div>
+
+        <div id="insTiles" class="ins-tiles"></div>
+
+        <h3 id="insHistTitle" class="ins-subhead">When your contacts come online</h3>
+        <div id="insHistogram" class="ins-chart"></div>
+
+        <h3 class="ins-subhead">Who comes online at the same time</h3>
+        <p class="help-text ins-help">Each row is a contact, sorted by the time they usually come online, so people with similar times sit next to each other. Darker cells are hours they come online more often; the dot marks their usual time.</p>
+        <div id="insHeatmap" class="ins-chart"></div>
+        <div id="insHeatLegend" class="ins-legend" hidden>
+          <span>Less often</span>
+          <i style="background:#f3f4f6"></i><i style="background:#cce3fd"></i><i style="background:#9dc8f7"></i><i style="background:#6aabf1"></i><i style="background:#338ced"></i><i style="background:#1b64be"></i><i style="background:#0e3d7e"></i>
+          <span>More often</span>
+          <span class="ins-legend-dot"></span><span>Usual time</span>
+        </div>
+
+        <h3 class="ins-subhead">Often online together</h3>
+        <div id="insPairs"></div>
+
+        <details class="ins-details">
+          <summary>Show as table</summary>
+          <div id="insTable"></div>
+        </details>
+
+        <div class="ins-footer">
+          <p id="insNote" class="help-text"></p>
+          <button id="insClearBtn" class="btn btn-secondary btn-sm">Clear timing history</button>
+        </div>
+        <div id="insTooltip" class="ins-tooltip" role="tooltip" hidden></div>
+      </section>
+
+      <!-- Cooldown & Timing Section -->
+      <section class="card">
+        <h2>Cooldown & Deduplication</h2>
+        <div class="form-group">
+          <label for="cooldownMinutes">Cooldown Duration (minutes):</label>
+          <input type="number" id="cooldownMinutes" min="1" max="1440" value="30" />
+          <p class="help-text">Prevents spamming by ignoring online/offline status flapping within this window.</p>
+        </div>
+        <button id="clearCooldownBtn" class="btn btn-secondary btn-sm">Reset Active Cooldowns</button>
+      </section>
+
+      <!-- Firebase Push Backend Section -->
+      <section class="card">
+        <h2>Firebase Cloud Function (Push Notifications)</h2>
+        <p class="help-text">Optional for local alerts. Required to forward alerts to FCM for phone and external devices.</p>
+
+        <div class="form-group">
+          <label for="backendUrl">Cloud Function URL (POST):</label>
+          <input type="url" id="backendUrl" placeholder="https://<region>-<project-id>.cloudfunctions.net/notifyOnline" />
+        </div>
+
+        <div class="form-group">
+          <label for="sharedSecret">Shared Secret (<code>x-secret</code>):</label>
+          <div class="password-wrapper">
+            <input type="password" id="sharedSecret" placeholder="Enter your PRESENCE_SECRET" />
+            <button type="button" id="toggleSecretBtn" class="btn-icon">👁️</button>
+          </div>
+          <p class="help-text">Must match the <code>PRESENCE_SECRET</code> configured in your Cloud Function.</p>
+        </div>
+      </section>
+
+      <!-- Advanced / Custom Selectors Section -->
+      <details class="card">
+        <summary>Advanced: Custom DOM Selectors</summary>
+        <div class="details-content">
+          <p class="help-text">If Google updates the Chat UI, customize the selectors here without editing source code.</p>
+          <div class="form-group">
+            <label for="itemSelector">Contact Container Selector:</label>
+            <input type="text" id="itemSelector" placeholder='[role="treeitem"], [role="listitem"], div[data-member-id]' />
+          </div>
+          <div class="form-group">
+            <label for="badgeSelector">Presence Badge Selector:</label>
+            <input type="text" id="badgeSelector" placeholder='[aria-label*="Active" i], [title*="Active" i]' />
+          </div>
+        </div>
+      </details>
+
+      <!-- Action & Status Bar -->
+      <div class="actions">
+        <button id="saveBtn" class="btn btn-primary">Save Settings</button>
+        <button id="testBtn" class="btn btn-secondary">Send Test Notification</button>
+        <span id="saveStatus" class="status-msg"></span>
+      </div>
+    </main>
+  </div>
+
+  <script src="options.js"></script>
+  <script src="insights.js"></script>
+</body>
+</html>
