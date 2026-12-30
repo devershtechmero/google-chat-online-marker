@@ -23,6 +23,13 @@
   const els = {
     contact: $('insContact'),
     range: $('insRange'),
+    from: $('insFrom'),
+    to: $('insTo'),
+    customFields: document.querySelectorAll('.ins-custom'),
+    log: $('insLog'),
+    logSummary: $('insLogSummary'),
+    logMore: $('insLogMore'),
+    logExport: $('insLogExport'),
     days: $('insDays'),
     measure: $('insMeasure'),
     together: $('insTogether'),
@@ -42,6 +49,9 @@
 
   let history = {};
   let watchList = [];
+  const LOG_PAGE_DAYS = 7;
+  let logDaysShown = LOG_PAGE_DAYS;
+  let lastLogDays = [];
 
   // ---------------------------------------------------------------------------
   // Formatting
@@ -78,6 +88,47 @@
     const d = new Date(ts);
     return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
   }
+  function startOfDay(ts, addDays = 0) {
+    const d = new Date(ts);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + addDays).getTime();
+  }
+  function toInputDate(ts) {
+    const d = new Date(ts);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  function fromInputDate(value) {
+    const [y, m, d] = String(value || '').split('-').map(Number);
+    return y && m && d ? new Date(y, m - 1, d).getTime() : null;
+  }
+  function fmtTime(ts) {
+    return new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+  function fmtDay(ts, opts = { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }) {
+    return new Date(ts).toLocaleDateString([], opts);
+  }
+
+  /**
+   * The selected period as [from, to) in ms, using calendar days so "Last 7 days"
+   * means today plus the 6 days before it.
+   */
+  function periodBounds() {
+    const now = Date.now();
+    const today = startOfDay(now);
+    const v = els.range.value;
+    if (v === 'today') return { from: today, to: startOfDay(now, 1), label: 'today' };
+    if (v === 'yesterday') return { from: startOfDay(now, -1), to: today, label: 'yesterday' };
+    if (v === 'custom') {
+      let a = fromInputDate(els.from.value) ?? startOfDay(now, -6);
+      let b = fromInputDate(els.to.value) ?? today;
+      if (a > b) [a, b] = [b, a];
+      const short = { day: 'numeric', month: 'short', year: 'numeric' };
+      const label = a === b ? fmtDay(a, short) : `${fmtDay(a, short)} – ${fmtDay(b, short)}`;
+      return { from: a, to: startOfDay(b, 1), label };
+    }
+    const days = Number(v) || 0;
+    if (!days) return { from: 0, to: Infinity, label: 'all time' };
+    return { from: startOfDay(now, -(days - 1)), to: startOfDay(now, 1), label: `last ${days} days` };
+  }
 
   // ---------------------------------------------------------------------------
   // Data
@@ -85,7 +136,7 @@
   function filters() {
     return {
       contact: els.contact.value || '__all',
-      rangeDays: Number(els.range.value) || 0,
+      ...periodBounds(),
       days: els.days.value,
       measure: els.measure.value,
       togetherMin: Number(els.together.value) || 15,
@@ -107,7 +158,7 @@
   }
 
   function passesTimeFilters(ts, f) {
-    if (f.rangeDays && ts < Date.now() - f.rangeDays * DAY_MS) return false;
+    if (ts < f.from || ts >= f.to) return false;
     const dow = new Date(ts).getDay();
     if (f.days === 'weekdays' && (dow === 0 || dow === 6)) return false;
     if (f.days === 'weekends' && dow !== 0 && dow !== 6) return false;
@@ -508,6 +559,174 @@
     els.note.textContent = parts.join(' ');
   }
 
+  // ---------------------------------------------------------------------------
+  // Day-by-day log
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Online sessions for one contact. end === null means no "went offline" was seen
+   * (Chat tab closed, or still online). initial = already online when Chat opened,
+   * so the real start was earlier.
+   */
+  function sessionsFor(key) {
+    const events = history[key]?.events || [];
+    const out = [];
+    for (let i = 0; i < events.length; i++) {
+      const [t, s, init] = events[i];
+      if (s !== 1) continue;
+      const next = events[i + 1];
+      let end = null;
+      if (next && next[1] === 0 && !next[2] && next[0] - t < MAX_SESSION_MS) end = next[0];
+      out.push({ start: t, end, initial: !!init, ongoing: !next });
+    }
+    return out;
+  }
+
+  /** [{ day, sessions: [{ contact, start, end, initial, ongoing }] }], newest day first. */
+  function buildLog(list, f) {
+    const chosen = f.contact === '__all' ? list : list.filter(c => c.key === f.contact);
+    const byDay = new Map();
+    for (const c of chosen) {
+      for (const s of sessionsFor(c.key)) {
+        if (!passesTimeFilters(s.start, f)) continue;
+        const day = startOfDay(s.start);
+        if (!byDay.has(day)) byDay.set(day, []);
+        byDay.get(day).push({ contact: c, ...s });
+      }
+    }
+    return [...byDay.entries()]
+      .sort((a, b) => b[0] - a[0])
+      .map(([day, sessions]) => ({ day, sessions: sessions.sort((a, b) => a.start - b.start) }));
+  }
+
+  function sessionText(s, day) {
+    const startTxt = s.initial ? `already online at ${fmtTime(s.start)}` : fmtTime(s.start);
+    if (s.end === null) {
+      return { range: `${startTxt} → ${s.ongoing ? 'no offline seen yet' : 'offline time not seen'}`, dur: '' };
+    }
+    const nextDay = s.end >= startOfDay(day, 1) ? ' (next day)' : '';
+    return { range: `${startTxt} → ${fmtTime(s.end)}${nextDay}`, dur: `${s.initial ? 'at least ' : ''}${fmtDuration(s.end - s.start)}` };
+  }
+
+  function renderDayTimeline(container, day, sessions) {
+    const people = [...new Map(sessions.map(s => [s.contact.key, s.contact])).values()];
+    const W = Math.max(320, container.clientWidth || 600);
+    const labelW = Math.min(140, Math.round(W * 0.22));
+    const rowH = 22;
+    const H = people.length * rowH + 20;
+    const pw = W - labelW - 8;
+    const dayEnd = startOfDay(day, 1);
+    const dayLen = dayEnd - day; // 23 or 25 h on daylight-saving days
+    const x = (ts) => labelW + ((Math.min(ts, dayEnd) - day) / dayLen) * pw;
+    const now = Date.now();
+
+    const svg = svgEl('svg', {
+      viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'ins-svg', role: 'img',
+      'aria-label': `Online times on ${fmtDay(day)}`
+    }, container);
+
+    for (let h = 0; h <= 24; h += 3) {
+      svgEl('line', { x1: labelW + (h / 24) * pw, x2: labelW + (h / 24) * pw, y1: 0, y2: H - 18, class: 'ins-grid' }, svg);
+      if (h < 24) {
+        const t = svgEl('text', { x: labelW + (h / 24) * pw, y: H - 4, class: 'ins-tick', 'text-anchor': 'middle' }, svg);
+        t.textContent = fmtHour(h);
+      }
+    }
+
+    people.forEach((c, i) => {
+      const y0 = i * rowH;
+      const name = svgEl('text', { x: labelW - 8, y: y0 + rowH / 2 + 4, 'text-anchor': 'end', class: 'ins-row-label' }, svg);
+      name.textContent = c.name.length > 18 ? `${c.name.slice(0, 17)}…` : c.name;
+      svgEl('rect', { x: labelW, y: y0 + 4, width: pw, height: rowH - 8, rx: 3, fill: HEAT_EMPTY }, svg);
+
+      for (const s of sessions.filter(se => se.contact.key === c.key)) {
+        // Unknown end: draw to "now" if it is still today, else a short stub
+        const knownEnd = s.end !== null;
+        const endTs = knownEnd ? s.end : (s.ongoing && now < dayEnd ? now : s.start + 15 * 60000);
+        const x1 = x(s.start);
+        const w = Math.max(4, x(endTs) - x1);
+        const bar = svgEl('rect', {
+          x: x1, y: y0 + 4, width: w, height: rowH - 8, rx: 3,
+          class: `ins-session${knownEnd && !s.initial ? '' : ' is-uncertain'}`
+        }, svg);
+        const txt = sessionText(s, day);
+        bindTooltip(bar, txt.range, `${c.name}${txt.dur ? ` · ${txt.dur}` : ''}`);
+      }
+    });
+  }
+
+  function renderLog(list, f) {
+    const box = els.log;
+    box.textContent = '';
+    const days = buildLog(list, f);
+    lastLogDays = days;
+    els.logExport.disabled = days.length === 0;
+
+    if (days.length === 0) {
+      els.logSummary.textContent = '';
+      els.logMore.hidden = true;
+      emptyState(box, `No online times recorded for ${f.label}. Pick another period or contact, or keep a Chat tab open to start recording.`);
+      return;
+    }
+
+    const total = days.reduce((n, d) => n + d.sessions.length, 0);
+    els.logSummary.textContent = `${total} time${total === 1 ? '' : 's'} online across ${days.length} day${days.length === 1 ? '' : 's'} (${f.label}). Hover a bar for exact times. Light dashed bars have an unknown start or end.`;
+
+    for (const { day, sessions } of days.slice(0, logDaysShown)) {
+      const card = htmlEl('section', 'ins-day', null, box);
+      const head = htmlEl('div', 'ins-day-head', null, card);
+      htmlEl('strong', null, fmtDay(day), head);
+      const firstReal = sessions.find(s => !s.initial) || sessions[0];
+      const people = new Set(sessions.map(s => s.contact.key)).size;
+      htmlEl('span', null, `${people} contact${people === 1 ? '' : 's'} · first online ${fmtTime(firstReal.start)} (${firstReal.contact.name})`, head);
+
+      renderDayTimeline(htmlEl('div', 'ins-day-chart', null, card), day, sessions);
+
+      const table = htmlEl('table', 'ins-table ins-day-table', null, card);
+      const tr0 = htmlEl('tr', null, null, htmlEl('thead', null, null, table));
+      for (const h of ['Contact', 'Online', 'For']) htmlEl('th', null, h, tr0);
+      const body = htmlEl('tbody', null, null, table);
+      for (const s of sessions) {
+        const tr = htmlEl('tr', null, null, body);
+        const txt = sessionText(s, day);
+        htmlEl('td', null, s.contact.name, tr);
+        htmlEl('td', 'num', txt.range, tr);
+        htmlEl('td', 'num', txt.dur || '—', tr);
+      }
+    }
+
+    const remaining = days.length - logDaysShown;
+    els.logMore.hidden = remaining <= 0;
+    els.logMore.textContent = `Show ${Math.min(LOG_PAGE_DAYS, remaining)} more day${Math.min(LOG_PAGE_DAYS, remaining) === 1 ? '' : 's'}`;
+  }
+
+  function csvCell(v) {
+    const s = String(v ?? '');
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  function exportLogCsv() {
+    const rows = [['Date', 'Contact', 'Came online', 'Went offline', 'Online (minutes)', 'Note']];
+    for (const { day, sessions } of lastLogDays) {
+      for (const s of sessions) {
+        rows.push([
+          toInputDate(day),
+          s.contact.name,
+          fmtTime(s.start),
+          s.end !== null ? fmtTime(s.end) : '',
+          s.end !== null ? Math.round((s.end - s.start) / 60000) : '',
+          s.initial ? 'Already online when Chat opened' : (s.end === null ? 'Offline time not seen' : '')
+        ]);
+      }
+    }
+    const blob = new Blob([rows.map(r => r.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `chat-online-times-${toInputDate(Date.now())}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
   function syncContactOptions(list) {
     const current = els.contact.value || '__all';
     els.contact.textContent = '';
@@ -545,7 +764,7 @@
       whoLabel = row ? row.name : 'this contact';
     }
     const summary = summarize(times);
-    const rangeText = els.range.options[els.range.selectedIndex].text.toLowerCase();
+    const rangeText = f.label;
 
     els.histTitle.textContent = f.measure === 'first'
       ? `When ${whoLabel} first come${f.contact === '__all' ? '' : 's'} online each day`
@@ -556,6 +775,7 @@
     renderHeatmap(rows, f.contact);
     renderPairs(list, f);
     renderTable(rows.filter(r => r.summary.n > 0 || watchList.some(w => w.trim().toLowerCase() === r.key)));
+    renderLog(list, f);
     renderNote();
   }
 
@@ -567,9 +787,26 @@
     });
   }
 
-  for (const el of [els.contact, els.range, els.days, els.measure, els.together, els.includeInitial]) {
-    el.addEventListener('change', render);
+  function onFilterChange() {
+    logDaysShown = LOG_PAGE_DAYS;
+    const custom = els.range.value === 'custom';
+    els.customFields.forEach(el => { el.hidden = !custom; });
+    if (custom && !els.from.value) {
+      els.from.value = toInputDate(startOfDay(Date.now(), -6));
+      els.to.value = toInputDate(Date.now());
+    }
+    render();
   }
+
+  els.from.max = els.to.max = toInputDate(Date.now());
+  for (const el of [els.contact, els.range, els.days, els.measure, els.together, els.includeInitial, els.from, els.to]) {
+    el.addEventListener('change', onFilterChange);
+  }
+  els.logMore.addEventListener('click', () => {
+    logDaysShown += LOG_PAGE_DAYS;
+    render();
+  });
+  els.logExport.addEventListener('click', exportLogCsv);
 
   els.clear.addEventListener('click', () => {
     if (!confirm('Delete all recorded online times? This cannot be undone.')) return;

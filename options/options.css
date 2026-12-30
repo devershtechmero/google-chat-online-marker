@@ -475,3 +475,55 @@ input:focus {
 @media (max-width: 600px) {
   .ins-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Custom date range */
+.ins-filters label[hidden] { display: none; }
+.ins-filters input[type="date"] {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text);
+  font-family: inherit;
+}
+
+/* Day-by-day log */
+.ins-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 18px;
+}
+.ins-log-head .ins-subhead { margin: 0; }
+.ins-log-head .btn:disabled { opacity: 0.5; cursor: default; }
+
+.ins-day {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-top: 10px;
+}
+.ins-day-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.ins-day-head span { color: var(--text-secondary); font-size: 12px; }
+.ins-day-chart { width: 100%; }
+.ins-day-table { margin-top: 6px; }
+.ins-day-table td:first-child { white-space: nowrap; }
+
+.ins-session { fill: var(--series-1); outline: none; }
+.ins-session.is-uncertain {
+  fill: #84b9f3;
+  stroke: var(--series-1);
+  stroke-width: 1;
+  stroke-dasharray: 3 2;
+}
+.ins-session:hover, .ins-session:focus-visible { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: none; }
+
+.ins-log-more { margin-top: 10px; }

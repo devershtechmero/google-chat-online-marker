@@ -17,6 +17,28 @@
 
 (() => {
   const LOG_PREFIX = '[ChatPresence]';
+
+  // Chrome can start this script in an extension context that is already
+  // disconnected (e.g. the copy injected during an extension reload/update that
+  // was superseded before it ran). There, chrome.storage / chrome.runtime.id are
+  // undefined and touching them throws. Nothing useful can run, so exit quietly.
+  const hasExtensionContext = () => {
+    try {
+      return typeof chrome !== 'undefined' && !!chrome.runtime?.id && !!chrome.storage?.local;
+    } catch (e) {
+      return false;
+    }
+  };
+  if (!hasExtensionContext()) {
+    console.info(LOG_PREFIX, 'Extension context unavailable (extension was reloaded). Refresh this tab if alerts stop.');
+    return;
+  }
+
+  // A newer copy takes over from an older one in the same tab, so two copies
+  // never scan and report side by side.
+  try {
+    window.__chatPresenceInstance?.shutdown?.('replaced by a newer copy');
+  } catch (e) { /* old copy already gone */ }
   const MIN_SCAN_GAP_MS = 250;      // fastest rescan after a DOM change
   const MAX_SCAN_GAP_MS = 2000;     // upper bound when scans get expensive
   const FAILSAFE_SCAN_MS = 5000;    // periodic scan in case no mutation fires
@@ -50,13 +72,7 @@
     return (text || '').replace(/\s+/g, ' ').trim();
   }
 
-  function extensionAlive() {
-    try {
-      return !!(chrome.runtime && chrome.runtime.id);
-    } catch (e) {
-      return false;
-    }
-  }
+  const extensionAlive = hasExtensionContext;
 
   /**
    * After the extension is reloaded/updated, this copy of the script is orphaned
@@ -69,12 +85,18 @@
     if (observer) observer.disconnect();
     clearTimeout(scanTimer);
     clearInterval(failsafeInterval);
+    try {
+      chrome.storage.onChanged.removeListener(onStorageChanged);
+    } catch (e) { /* context already gone */ }
     console.info(LOG_PREFIX, 'Stopped:', reason);
   }
 
   function loadConfig() {
+    if (stopped) return;
+    if (!extensionAlive()) return shutdown('extension was reloaded');
     chrome.storage.local.get(['watchList', 'customSelectors'], (res) => {
-      if (chrome.runtime.lastError) return;
+      if (!extensionAlive()) return shutdown('extension was reloaded');
+      if (chrome.runtime.lastError || !res) return;
       watchList = (res.watchList || [])
         .map(name => String(name).trim())
         .filter(Boolean)
@@ -90,11 +112,11 @@
     });
   }
 
-  chrome.storage.onChanged.addListener((changes, area) => {
+  function onStorageChanged(changes, area) {
     if (area === 'local' && (changes.watchList || changes.customSelectors)) {
       loadConfig();
     }
-  });
+  }
 
   // ---------------------------------------------------------------------------
   // Finding contacts
@@ -371,7 +393,10 @@
   };
 
   function init() {
+    if (stopped) return;
     log('Content script loaded on', window.location.href);
+    window.__chatPresenceInstance = { shutdown };
+    chrome.storage.onChanged.addListener(onStorageChanged);
     loadConfig();
 
     observer = new MutationObserver(requestScan);

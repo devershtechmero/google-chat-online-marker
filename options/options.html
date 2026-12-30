@@ -41,11 +41,20 @@
           </label>
           <label>Period
             <select id="insRange">
+              <option value="today">Today</option>
+              <option value="yesterday">Yesterday</option>
               <option value="7">Last 7 days</option>
               <option value="30" selected>Last 30 days</option>
               <option value="90">Last 90 days</option>
               <option value="0">All time</option>
+              <option value="custom">Custom range…</option>
             </select>
+          </label>
+          <label class="ins-custom" hidden>From
+            <input type="date" id="insFrom" />
+          </label>
+          <label class="ins-custom" hidden>To
+            <input type="date" id="insTo" />
           </label>
           <label>Days
             <select id="insDays">
@@ -92,8 +101,16 @@
         <h3 class="ins-subhead">Often online together</h3>
         <div id="insPairs"></div>
 
+        <div class="ins-log-head">
+          <h3 class="ins-subhead">Day-by-day times</h3>
+          <button id="insLogExport" class="btn btn-secondary btn-sm" type="button">Download CSV</button>
+        </div>
+        <p id="insLogSummary" class="help-text ins-help"></p>
+        <div id="insLog"></div>
+        <button id="insLogMore" class="btn btn-secondary btn-sm ins-log-more" type="button" hidden>Show 7 more days</button>
+
         <details class="ins-details">
-          <summary>Show as table</summary>
+          <summary>Show summary as table</summary>
           <div id="insTable"></div>
         </details>
 
